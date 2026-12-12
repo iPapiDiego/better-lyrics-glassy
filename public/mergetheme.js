@@ -1473,47 +1473,78 @@ ytmusic-responsive-list-item-renderer[play-button-state] {
   overflow: hidden !important;
 }
 
+.ytmusicGridCarouselShelfContents .ytLockupViewModelMetadataOnThumbnail .ytLockupViewModelMetadata,
 .ytmusicGridCarouselShelfContents .ytLockupMetadataViewModelOverlay {
-  z-index: 2 !important;
   background: transparent !important;
 }
 
-.ytmusicGridCarouselShelfContents .ytLockupViewModelContentImage {
-  position: relative !important;
-  isolation: isolate !important;
-  overflow: hidden !important;
-  border-radius: 16px !important;
+.ytmusicGridCarouselShelfContents .ytLockupViewModelMetadataOnThumbnail .ytLockupMetadataViewModelTitle {
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 }
 
-.ytmusicGridCarouselShelfContents .ytLockupViewModelContentImage::after {
-  position: absolute;
-  z-index: 2;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 42%;
-  background: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(0, 0, 0, 0.04) 38%,
-    rgba(0, 0, 0, 0.18) 100%
-  );
-  -webkit-backdrop-filter: blur(28px);
-  backdrop-filter: blur(28px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, black 100%);
-  content: "";
-  pointer-events: none;
+.ytmusicGridCarouselShelfContents .ytLockupViewModelContentImage {
+  overflow: hidden !important;
+  border-radius: 16px !important;
 }
 
 .ytmusicGridCarouselShelfContents .ytLockupViewModelContentImage yt-thumbnail-view-model,
 .ytmusicGridCarouselShelfContents .ytLockupViewModelContentImage .ytThumbnailViewModelImage,
 .ytmusicGridCarouselShelfContents .ytLockupViewModelContentImage img,
-.ytmusicGridCarouselShelfContents .ytLockupViewModelContentImage thumbnail-hover-overlay-view-model {
+.ytmusicGridCarouselShelfContents .ytLockupViewModelContentImage thumbnail-hover-overlay-view-model,
+.ytmusicGridCarouselShelfContents .ytLockupViewModelContentImage .ytThumbnailHoverOverlayViewModelStyleCover {
   border-radius: inherit !important;
 }
 
+.ytmusicGridCarouselShelfContents .ytLockupViewModelContentImage .ytThumbnailViewModelImage {
+  top: 0 !important;
+  transform: none !important;
+  isolation: isolate !important;
+  overflow: hidden !important;
+}
+
+.ytmusicGridCarouselShelfContents .ytLockupViewModelMetadataOnThumbnail .ytThumbnailViewModelImage::after {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  left: -2px;
+  height: calc(40% + 2px);
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.14) 48%,
+    rgba(0, 0, 0, 0.42) 96%,
+    rgba(0, 0, 0, 0.42) 100%
+  );
+  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(22px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.65) 55%, black 96%, black 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.65) 55%, black 96%, black 100%);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ytmusicGridCarouselShelfContents .ytLockupViewModelMetadataOnThumbnail .ytThumbnailViewModelImage:has(> img.ytCoreImageLoaded)::after,
+.ytmusicGridCarouselShelfContents .ytLockupViewModelMetadataOnThumbnail .ytThumbnailViewModelImage:has(> img:not(.ytCoreImageHost)[src])::after {
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .ytmusicGridCarouselShelfContents .ytLockupViewModelMetadataOnThumbnail .ytThumbnailViewModelImage::after {
+    transition: opacity 0.25s ease;
+  }
+
+  .ytmusicGridCarouselShelfContents .ytThumbnailHoverOverlayViewModelHost,
+  .ytmusicGridCarouselShelfContents .ytThumbnailHoverOverlayViewModelHostForceHover {
+    transition: opacity 0.28s ease !important;
+  }
+
+  @starting-style {
+    .ytmusicGridCarouselShelfContents .ytThumbnailHoverOverlayViewModelHostForceHover {
+      opacity: 0;
+    }
+  }
+
   .ytmusicGridCarouselShelfContents .ytLockupViewModelContentImage img {
     transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
   }
