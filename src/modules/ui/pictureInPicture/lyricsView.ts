@@ -1,4 +1,3 @@
-import { artworkFallbacks } from "@modules/ui/artworkFallback";
 import { PLAYER_BAR_SELECTOR, PLAYER_TIME_EVENT, SEEK_EVENT } from "@constants";
 import { controlIcons, parseSvgString } from "@modules/ui/lyricsDock/icons";
 import { attachTransportAnimation } from "@modules/ui/playerControls/controlAnimations";
@@ -1220,7 +1219,7 @@ export class PictureInPictureLyricsView {
   // Loads into the hidden face and only transitions once that face has decoded:
   // fading in an undecoded image fades in nothing, which is how the placeholder
   // gets back on screen.
-  private setArtwork(url: string, videoId: string, songSignal: AbortSignal, callbacks?: ArtworkLoadCallbacks, remaining?: string[]): void {
+  private setArtwork(url: string, videoId: string, songSignal: AbortSignal, callbacks?: ArtworkLoadCallbacks): void {
     if (songSignal.aborted) return;
     const nextIndex = 1 - this.artworkIndex;
     const image = this.artworkImages[nextIndex];
@@ -1239,30 +1238,29 @@ export class PictureInPictureLyricsView {
     };
 
     const letterboxedUrl = getLetterboxedArtworkUrl(videoId);
-    const playerUrl = this.sourceDocument.querySelector<HTMLImageElement>("#song-image img")?.src;
-    const candidates = remaining ?? [...new Set([
-      ...artworkFallbacks(url),
-      ...artworkFallbacks(this.fallbackArtworkUrl),
-      ...(playerUrl && !playerUrl.startsWith("data:") ? [playerUrl] : []),
-    ])];
-    const rest = candidates.filter(candidate => candidate !== url);
     const fallBack = (): void => {
       finishAttempt();
-      const next = rest[0];
-      if (next) {
-        this.setArtwork(next, videoId, songSignal, callbacks, rest.slice(1));
-      } else if (callbacks) {
-        callbacks.onAllFailed();
-        if (callbacks.shouldWipeOnAllFailed()) {
+      if (url === letterboxedUrl) {
+        if (callbacks) {
+          callbacks.onAllFailed();
+          if (callbacks.shouldWipeOnAllFailed()) {
+            this.pendingArtworkVideoId = null;
+            this.clearArtworkStaleTimer();
+            this.scheduleArtworkWipe(0);
+            this.checkModeSwitchSettled();
+          }
+        } else {
           this.pendingArtworkVideoId = null;
-          this.clearArtworkStaleTimer();
-          this.scheduleArtworkWipe(0);
           this.checkModeSwitchSettled();
         }
-      } else {
-        this.pendingArtworkVideoId = null;
-        this.checkModeSwitchSettled();
+        return;
       }
+      this.setArtwork(
+        url === this.fallbackArtworkUrl ? letterboxedUrl : this.fallbackArtworkUrl,
+        videoId,
+        songSignal,
+        callbacks
+      );
     };
 
     let settled = false;
