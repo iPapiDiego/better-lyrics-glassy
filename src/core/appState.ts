@@ -146,7 +146,7 @@ export const AppState: AppStateType = {
   isOptimizedScrollHostEnabled: false,
   isOptimizedProgressBarEnabled: false,
   isFastPipArtworkEnabled: false,
-  isIdleTickSuspensionEnabled: false,
+  isIdleTickSuspensionEnabled: true,
   isFastDockProximityEnabled: false,
   isWebglLyricsEnabled: false,
   footerSettings: { ...FOOTER_SETTINGS_DEFAULTS },

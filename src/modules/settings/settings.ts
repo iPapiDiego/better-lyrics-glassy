@@ -305,7 +305,7 @@ export function loadPerformanceSettings(): void {
       isOptimizedScrollHostEnabled: false,
       isOptimizedProgressBarEnabled: false,
       isFastPipArtworkEnabled: false,
-      isIdleTickSuspensionEnabled: false,
+      isIdleTickSuspensionEnabled: true,
       isFastDockProximityEnabled: false,
       ...RENDERER_MODE_DEFAULTS,
     },

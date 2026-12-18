@@ -424,7 +424,7 @@ const restoreOptions = (): void => {
     instrumentalStyle: INSTRUMENTAL_STYLE_DEFAULT,
     isLyricsBlurDisabled: false,
     isVisibilityCacheEnabled: false,
-    isIdleTickSuspensionEnabled: false,
+    isIdleTickSuspensionEnabled: true,
     isAdCheckEnabled: false,
     isOptimizedScrollHostEnabled: false,
     isOptimizedProgressBarEnabled: false,
