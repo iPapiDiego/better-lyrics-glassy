@@ -345,15 +345,17 @@
         return 0;
     }
 
+    const LINES_SELECTOR = '.blyrics--line, .blyrics-footer, .blyrics-credits';
     let _linesCache = { lines: null };
     let _linesObserver = null;
+    let _linesInvalidateRaf = null;
 
     function _refreshLines() {
         if (!container) {
             _linesCache.lines = [];
             return [];
         }
-        const lines = Array.from(container.querySelectorAll('.blyrics--line, .blyrics-footer, .blyrics-credits'));
+        const lines = Array.from(container.querySelectorAll(LINES_SELECTOR));
         _linesCache.lines = lines;
         _syncLineTargets(lines);
         return lines;
@@ -364,10 +366,35 @@
         return _linesCache.lines;
     }
 
+    function _nodeTouchesLines(node) {
+        if (!node || node.nodeType !== 1) return false;
+        return node.matches(LINES_SELECTOR) || Boolean(node.querySelector(LINES_SELECTOR));
+    }
+
+    function _isRelevantLinesMutation(record) {
+        if (record.type !== 'childList') return false;
+        for (const node of record.addedNodes) {
+            if (_nodeTouchesLines(node)) return true;
+        }
+        for (const node of record.removedNodes) {
+            if (_nodeTouchesLines(node)) return true;
+        }
+        return false;
+    }
+
     function _installLinesObserver(el) {
         _linesObserver?.disconnect();
-        _linesObserver = new MutationObserver(() => {
-            _linesCache.lines = null;
+        if (_linesInvalidateRaf !== null) {
+            cancelAnimationFrame(_linesInvalidateRaf);
+            _linesInvalidateRaf = null;
+        }
+        _linesObserver = new MutationObserver((records) => {
+            if (!records.some(_isRelevantLinesMutation)) return;
+            if (_linesInvalidateRaf !== null) return;
+            _linesInvalidateRaf = requestAnimationFrame(() => {
+                _linesInvalidateRaf = null;
+                _linesCache.lines = null;
+            });
         });
         _linesObserver.observe(el, { childList: true, subtree: true });
     }
