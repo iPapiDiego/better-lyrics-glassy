@@ -54,7 +54,7 @@ export interface PreloadFastPipNextArtworkOptions {
 /** Rewrites a thumbnail URL for PiP display resolution and strips signed params on ytimg upgrades. */
 export function normalizePipArtworkUrl(url: string, size = PIP_ARTWORK_SIZE): string {
   if (/w\d+-h\d+/.test(url)) return url.replace(/w\d+-h\d+/, `w${size}-h${size}`);
-  return url.replace(/\/(sd|hq|mq)?default\.jpg(\?.*)?$/, "/maxresdefault.jpg");
+  return url.replace(/\/(?:(?:sd|hq|mq)?default|hq720)\.jpg(\?.*)?$/, "/maxresdefault.jpg");
 }
 
 /** Extracts a size/format-invariant identity key for Google artwork CDN URLs. */

@@ -116,7 +116,7 @@ function send(message: FullscreenOutbound): void {
 }
 
 function readArtworkUrl(): string | null {
-  for (const selector of ["#song-image img", "#thumbnail img"]) {
+  for (const selector of ["#thumbnail #blyrics-img", "#song-image img", "#thumbnail img"]) {
     const image = document.querySelector<HTMLImageElement>(selector);
     const url = image?.currentSrc || image?.src || "";
     if (isUsableArtworkUrl(url)) return url;

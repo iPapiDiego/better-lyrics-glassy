@@ -1,3 +1,4 @@
+import { artworkFallbacks, loadFirstArtwork } from "@modules/ui/artworkFallback";
 import {
   AD_PLAYING_ATTR,
   ARTWORK_MIN_SIZE_PX,
@@ -1526,12 +1527,11 @@ function getHighResImageUrl(smallThumbnail: ThumbnailElement) {
   if (url && /w\d+-h\d+/.test(url)) {
     url = url.replace(/w\d+-h\d+/, `w${containerSize}-h${containerSize}`);
   } else {
-    url = url.replace(/\/(sd|hq|mq)?default\.jpg/, "/maxresdefault.jpg");
+    url = url.replace(/\/(?:(?:sd|hq|mq)?default|hq720)\.jpg/, "/maxresdefault.jpg");
   }
   return url;
 }
 
-const CROSSFADE_TIMEOUT_MS = 2000;
 const CROSSFADE_TRANSITION_MS = 600;
 const CROSSFADE_FORCE_VISIBLE_MS = 5000;
 
@@ -1629,18 +1629,10 @@ export function addThumbnail(smallThumbnail: ThumbnailElement): void {
   safetyNetTimer = setTimeout(() => {
     if (signal.aborted) return;
     console.info("[Image] 5000ms safety net timeout triggered");
-    if (!imgElm.src) {
-      imgElm.src = smallThumbnail.url;
-      setBackgroundImage(smallThumbnail.url);
-      lastLoadedThumbnail = smallThumbnail;
-    }
     imgElm.style.transition = "none";
     imgElm.style.opacity = "1";
     cleanupOutgoingImages();
   }, CROSSFADE_FORCE_VISIBLE_MS);
-
-  const proxy = new Image();
-  proxy.src = highResUrl;
 
   // Called when we have a final src to display
   const applyImage = (src: string) => {
@@ -1686,98 +1678,12 @@ export function addThumbnail(smallThumbnail: ThumbnailElement): void {
     );
   };
 
-  // ── Load high-res image ──
-  let resolved = false;
-  let fallbackApplied = false;
-  let highResUpgraded = false;
+  const playerImage = document.querySelector<HTMLImageElement>("#song-image img");
+  const playerUrl = playerImage?.currentSrc || playerImage?.src;
+  void loadFirstArtwork([...new Set([...artworkFallbacks(highResUrl), smallThumbnail.url, ...(playerUrl && !playerUrl.startsWith("data:") ? [playerUrl] : [])])], signal).then(url => {
+    if (url && !signal.aborted) applyImage(url);
+  });
 
-  // Helper to load fallback image fully before applying it
-  const loadAndApplyFallback = (fallbackUrl: string) => {
-    const fallbackImg = new Image();
-    const onFallbackReady = () => {
-      if (signal.aborted || highResUpgraded) return;
-      fallbackApplied = true;
-      console.info(`[Image] Fallback image loaded & verified: ${fallbackUrl}`);
-      applyImage(fallbackUrl);
-    };
-    if (fallbackImg.complete && fallbackImg.naturalWidth > 0) {
-      onFallbackReady();
-      return;
-    }
-    fallbackImg.onload = onFallbackReady;
-    fallbackImg.onerror = () => {
-      if (signal.aborted || highResUpgraded) return;
-      console.warn(`[Image] Fallback image failed to load: ${fallbackUrl}`);
-      applyImage(fallbackUrl);
-    };
-    fallbackImg.src = fallbackUrl;
-    if (fallbackImg.complete && fallbackImg.naturalWidth > 0) {
-      fallbackImg.onload = null;
-      fallbackImg.onerror = null;
-      onFallbackReady();
-    }
-  };
-
-  const onLoad = () => {
-    if (signal.aborted || resolved) return;
-    resolved = true;
-    console.info(`[Image] Proxy loaded high-res successfully: ${proxy.src}`);
-    applyImage(proxy.src);
-  };
-
-  const onError = () => {
-    if (signal.aborted || resolved) return;
-    resolved = true;
-    console.info(`[Image] Proxy failed to load high-res (${proxy.src}), falling back to low-res: ${smallThumbnail.url}`);
-    loadAndApplyFallback(smallThumbnail.url);
-  };
-
-  // Fast path: image already in browser cache
-  if (proxy.complete && proxy.naturalWidth > 0) {
-    console.info(`[Image] Fast-path cache hit (complete=${proxy.complete}, width=${proxy.naturalWidth}): ${proxy.src}`);
-    onLoad();
-    return;
-  }
-
-  // Attach handlers, then re-check for race condition
-  proxy.onload = onLoad;
-  proxy.onerror = onError;
-
-  // Race fix: image may have completed between setting src and attaching onload
-  if (proxy.complete) {
-    console.info(`[Image] Race condition check hit (complete=${proxy.complete}, width=${proxy.naturalWidth})`);
-    proxy.onload = null;
-    proxy.onerror = null;
-    if (proxy.naturalWidth > 0) {
-      onLoad();
-    } else {
-      onError();
-    }
-    return;
-  }
-
-  // Timeout: after 2s, show low-res and upgrade later when high-res arrives
-  setTimeout(() => {
-    if (signal.aborted || resolved) return;
-    resolved = true;
-    console.info(`[Image] 2000ms timeout reached before high-res loaded. Verifying and applying low-res fallback: ${smallThumbnail.url}`);
-    loadAndApplyFallback(smallThumbnail.url);
-
-    // If high-res loads after timeout, silently upgrade src
-    proxy.onload = () => {
-      if (signal.aborted || highResUpgraded) return;
-      highResUpgraded = true;
-      console.info(`[Image] Silent upgrade post-timeout: ${proxy.src}`);
-      if (fallbackApplied) {
-        imgElm.src = proxy.src;
-        setBackgroundImage(proxy.src);
-      } else {
-        // Upgrade won the race: fallback never showed, so do the full apply
-        applyImage(proxy.src);
-      }
-    };
-    proxy.onerror = null;
-  }, CROSSFADE_TIMEOUT_MS);
 }
 
 export function preloadHighResThumbnail(smallThumbnail: ThumbnailElement) {
