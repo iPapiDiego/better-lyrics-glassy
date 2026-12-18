@@ -243,6 +243,9 @@
   let resizeTimer = null;  // Debounce resize
   let currentBar = null;   // Bar host đang được theo dõi (cũ hoặc mới)
   let layoutObserver = null; // Theo dõi player-fullscreened trên #layout (chỉ bar mới)
+  // Các setTimeout de captureState (50/200 ms), debounce (300 ms), limpieza (400 ms) y reintentos
+  // (1000/2000 ms) se conservan: esperan a que YTM asiente DOM/layout o son duraciones fijas;
+  // pasarlos a rAF cambiaría el momento de captura. Solo se reemplazaron los forced reflows.
 
   // YTM đang A/B test 2 phiên bản bar: bar cũ (ytmusic-player-bar) và bar mới
   // (ytmusic-miniplayer). Ưu tiên bar mới khi cả hai cùng tồn tại.
@@ -455,15 +458,26 @@
     return ov;
   }
 
+  // Chờ một frame đã paint state hiện tại rồi mới ghi state kế tiếp, thay cho
+  // đọc offsetWidth đồng bộ (tránh forced reflow trong lúc xử lý mutation).
+  function scheduleAfterNextPaint(callback) {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(callback);
+    });
+  }
+
   // Helper: tạo overlay rồi fade out
   function triggerFadeOut(ui) {
-    fadeOverlay = createOverlay(ui.container, getCache(ui.host));
-    if (fadeOverlay) {
-      void fadeOverlay.offsetWidth; // force reflow
+    const overlay = createOverlay(ui.container, getCache(ui.host));
+    fadeOverlay = overlay;
+    if (overlay) {
       console.info('[GlassyUI: Player] 💨 Fading out old track info...');
-      fadeOverlay.style.opacity = '0';
-      fadeOverlay.style.transform = 'translateY(5px)';
-      fadeTimer = setTimeout(killOverlay, 400);
+      scheduleAfterNextPaint(() => {
+        if (fadeOverlay !== overlay) return;
+        overlay.style.opacity = '0';
+        overlay.style.transform = 'translateY(5px)';
+        fadeTimer = setTimeout(killOverlay, 400);
+      });
     }
   }
 
@@ -479,11 +493,9 @@
       child.style.setProperty('transform', 'translateY(5px)', 'important');
     });
 
-    // Bước 2: Force reflow để browser ghi nhận state opacity:0
-    void ui.container.offsetWidth;
-
+    // Bước 2: Defer sang frame sau để browser paint state opacity:0 (không forced reflow)
     // Bước 3: Gỡ inline → CSS transition kicks in → fade from 0→1
-    requestAnimationFrame(() => {
+    scheduleAfterNextPaint(() => {
       children.forEach(child => {
         child.style.removeProperty('transition');
         child.style.removeProperty('opacity');
