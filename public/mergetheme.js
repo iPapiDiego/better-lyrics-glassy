@@ -3128,6 +3128,125 @@ function isRelevantDockMutation(record) {
   return false;
 }
 
+const NANKILL_SHARED_DOM_ATTR_FILTER = [
+  'player-fullscreened',
+  'opened',
+  'blyrics-unblur-upcoming',
+  'blyrics-disable-lyrics-blur',
+];
+const NANKILL_LYRICS_CONTAINER_SELECTOR = '.blyrics-container';
+
+let nankillSharedDomObserver = null;
+let nankillSharedDomFlushQueued = false;
+let nankillPendingDockMutation = false;
+let nankillPendingLyricsContainerMutation = false;
+let nankillPendingFullscreenCursor = false;
+let nankillPendingSearchGlass = false;
+let nankillPendingBehindRoot = false;
+
+function nankillNodeContainsSelector(node, selector) {
+  if (!node || node.nodeType !== 1) return false;
+  return node.matches(selector) || Boolean(node.querySelector(selector));
+}
+
+function nankillMutationTouchesSelector(record, selector) {
+  for (const node of record.addedNodes) {
+    if (nankillNodeContainsSelector(node, selector)) return true;
+  }
+  for (const node of record.removedNodes) {
+    if (nankillNodeContainsSelector(node, selector)) return true;
+  }
+  return false;
+}
+
+function flushNankillSharedDomMutations() {
+  nankillSharedDomFlushQueued = false;
+  const pending = {
+    dock: nankillPendingDockMutation,
+    lyricsContainer: nankillPendingLyricsContainerMutation,
+    fullscreenCursor: nankillPendingFullscreenCursor,
+    searchGlass: nankillPendingSearchGlass,
+    behindRoot: nankillPendingBehindRoot,
+  };
+  nankillPendingDockMutation = false;
+  nankillPendingLyricsContainerMutation = false;
+  nankillPendingFullscreenCursor = false;
+  nankillPendingSearchGlass = false;
+  nankillPendingBehindRoot = false;
+
+  if (pending.dock) scheduleFooterDock();
+  if (pending.lyricsContainer) {
+    const container = document.querySelector(NANKILL_LYRICS_CONTAINER_SELECTOR);
+    if (noSyncDomObserverInstalled && container && container !== noSyncLastContainer) {
+      noSyncLastContainer = container;
+      startNoSyncDetection(container);
+    }
+    if (nankillBehindHostInstalled && container) {
+      attachBehindObserver(container);
+    }
+  }
+  if (pending.fullscreenCursor) {
+    syncFullscreenCursorStyle();
+    syncFullscreenBodyLock();
+  }
+  if (pending.searchGlass) syncSearchGlassState();
+  if (pending.behindRoot) handleNankillRootAttributesChanged();
+}
+
+function handleNankillSharedDomMutations(records) {
+  for (const record of records) {
+    if (record.type === 'childList') {
+      if (!nankillPendingDockMutation && isRelevantDockMutation(record)) {
+        nankillPendingDockMutation = true;
+      }
+      if (
+        !nankillPendingLyricsContainerMutation &&
+        nankillMutationTouchesSelector(record, NANKILL_LYRICS_CONTAINER_SELECTOR)
+      ) {
+        nankillPendingLyricsContainerMutation = true;
+      }
+      continue;
+    }
+    if (record.type !== 'attributes') continue;
+    if (record.attributeName === 'player-fullscreened') {
+      nankillPendingFullscreenCursor = true;
+    } else if (record.attributeName === 'opened') {
+      if (record.target && record.target.localName === 'ytmusic-search-box') {
+        nankillPendingSearchGlass = true;
+      }
+    } else if (
+      (record.attributeName === 'blyrics-unblur-upcoming' ||
+        record.attributeName === 'blyrics-disable-lyrics-blur') &&
+      record.target === document.documentElement
+    ) {
+      nankillPendingBehindRoot = true;
+    }
+  }
+  if (
+    nankillSharedDomFlushQueued ||
+    (!nankillPendingDockMutation &&
+      !nankillPendingLyricsContainerMutation &&
+      !nankillPendingFullscreenCursor &&
+      !nankillPendingSearchGlass &&
+      !nankillPendingBehindRoot)
+  ) {
+    return;
+  }
+  nankillSharedDomFlushQueued = true;
+  queueMicrotask(flushNankillSharedDomMutations);
+}
+
+function ensureNankillSharedDomObserver() {
+  if (nankillSharedDomObserver || !document.documentElement) return;
+  nankillSharedDomObserver = new MutationObserver(handleNankillSharedDomMutations);
+  nankillSharedDomObserver.observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: NANKILL_SHARED_DOM_ATTR_FILTER,
+  });
+}
+
 let footerDockRafPending = false;
 function scheduleFooterDock() {
   if (footerDockRafPending) {
@@ -3165,22 +3284,15 @@ function observeFooterDockGeometry(elements) {
   }
 }
 
-let nankillFooterDockObserver;
+let footerDockObserverInstalled = false;
 let footerDockListenersAttached = false;
 function setupFooterDockingObserver() {
   dockBetterLyricsFooterToTabs();
 
-  if (!nankillFooterDockObserver) {
+  if (!footerDockObserverInstalled) {
+    footerDockObserverInstalled = true;
+    ensureNankillSharedDomObserver();
     console.info('[GlassyUI] Starting DOM observer for lyrics footer docking...');
-    nankillFooterDockObserver = new MutationObserver((records) => {
-      if (records.some(isRelevantDockMutation)) {
-        scheduleFooterDock();
-      }
-    });
-    nankillFooterDockObserver.observe(document.body || document.documentElement, {
-      childList: true,
-      subtree: true,
-    });
   }
 
   if (!footerDockListenersAttached) {
@@ -3283,37 +3395,19 @@ function startNoSyncDetection(container) {
   });
 }
 
-let noSyncDomObserver = null;
+let noSyncDomObserverInstalled = false;
+let noSyncLastContainer = null;
 function setupNoSyncDomObserver() {
-  if (noSyncDomObserver) return;
+  if (noSyncDomObserverInstalled) return;
+  noSyncDomObserverInstalled = true;
+  ensureNankillSharedDomObserver();
 
   console.info('[GlassyUI] Starting no-sync detection observer...');
-
-  let lastContainer = null;
-  let domCheckQueued = false;
-
-  noSyncDomObserver = new MutationObserver(() => {
-    if (domCheckQueued) return;
-    domCheckQueued = true;
-    queueMicrotask(() => {
-      domCheckQueued = false;
-      const container = document.querySelector('.blyrics-container');
-      if (container && container !== lastContainer) {
-        lastContainer = container;
-        startNoSyncDetection(container);
-      }
-    });
-  });
-
-  noSyncDomObserver.observe(document.body, {
-    childList: true,
-    subtree: true,
-  });
 
   // Check ngay nếu container đã tồn tại
   const existing = document.querySelector('.blyrics-container');
   if (existing) {
-    lastContainer = existing;
+    noSyncLastContainer = existing;
     startNoSyncDetection(existing);
   }
 }
@@ -3347,7 +3441,7 @@ const NANKILL_FS_CURSOR_CSS = `
 }
 `;
 
-let nankillFsCursorObserver = null;
+let nankillFsCursorObserverInstalled = false;
 
 const NANKILL_BODY_FS_CLASS = 'nankill-body-fullscreen';
 
@@ -3386,24 +3480,13 @@ function setupFullscreenCursorObserver() {
   syncFullscreenCursorStyle();
   syncFullscreenBodyLock();
 
-  if (nankillFsCursorObserver) {
+  if (nankillFsCursorObserverInstalled) {
     return;
   }
+  nankillFsCursorObserverInstalled = true;
+  ensureNankillSharedDomObserver();
 
   console.info('[GlassyUI] Gating fullscreen cursor rule on [player-fullscreened]...');
-
-  // attributeFilter làm observer này gần như miễn phí: Blink chỉ notify khi
-  // đúng attribute đó đổi, chứ không phải mọi mutation trong subtree.
-  // Cùng tín hiệu đó stamp luôn class khóa scroll của body.
-  nankillFsCursorObserver = new MutationObserver(() => {
-    syncFullscreenCursorStyle();
-    syncFullscreenBodyLock();
-  });
-  nankillFsCursorObserver.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['player-fullscreened'],
-    subtree: true,
-  });
 }
 
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -3419,7 +3502,7 @@ function setupFullscreenCursorObserver() {
  * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 const NANKILL_SEARCH_GLASS_CLASS = 'nankill-search-glass-open';
 
-let nankillSearchGlassObserver = null;
+let nankillSearchGlassObserverInstalled = false;
 
 function isSearchGlassOpen() {
   return Boolean(
@@ -3448,30 +3531,16 @@ function scheduleSearchGlassSync() {
 function setupSearchGlassState() {
   syncSearchGlassState();
 
-  if (nankillSearchGlassObserver || !document.documentElement) {
+  if (nankillSearchGlassObserverInstalled || !document.documentElement) {
     return;
   }
+  nankillSearchGlassObserverInstalled = true;
+  ensureNankillSharedDomObserver();
 
   console.info('[GlassyUI] Stamping .nankill-search-glass-open in place of :has(ytmusic-search-box)...');
 
   document.addEventListener('focusin', syncSearchGlassState, true);
   document.addEventListener('focusout', scheduleSearchGlassSync, true);
-
-  // attributeFilter giữ observer gần như miễn phí: Blink chỉ notify khi
-  // đúng attribute "opened" đổi, không phải mọi mutation trong subtree.
-  nankillSearchGlassObserver = new MutationObserver((records) => {
-    for (const record of records) {
-      if (record.target.localName === 'ytmusic-search-box') {
-        syncSearchGlassState();
-        return;
-      }
-    }
-  });
-  nankillSearchGlassObserver.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['opened'],
-    subtree: true,
-  });
 }
 
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -3501,9 +3570,9 @@ const NANKILL_SHARPEN_CLASS = 'blyrics--gf-sharpen';
 const NANKILL_BELOW_PREFIX = 'blyrics--gf-below-';
 const NANKILL_SHARPEN_LEAD_S = 0.3;
 
-let nankillBehindHostObserver = null;
+let nankillBehindHostInstalled = false;
 let nankillBehindLineObserver = null;
-let nankillBehindRootObserver = null;
+let nankillBehindRootWatcherInstalled = false;
 let nankillBehindContainer = null;
 let nankillBehindLastAnchor = -1;
 let nankillBehindLastBelowAnchor = -1;
@@ -3549,20 +3618,19 @@ function ensureNankillRateWatcher() {
   }
 }
 
+function handleNankillRootAttributesChanged() {
+  const container = nankillBehindContainer;
+  if (!container || !container.isConnected) return;
+  for (const child of container.children) {
+    syncNankillSharpenForLine(container, child, false);
+  }
+  syncBehindClasses(false);
+}
+
 function ensureNankillRootWatcher() {
-  if (nankillBehindRootObserver || !document.documentElement) return;
-  nankillBehindRootObserver = new MutationObserver(() => {
-    const container = nankillBehindContainer;
-    if (!container || !container.isConnected) return;
-    for (const child of container.children) {
-      syncNankillSharpenForLine(container, child, false);
-    }
-    syncBehindClasses(false);
-  });
-  nankillBehindRootObserver.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['blyrics-unblur-upcoming', 'blyrics-disable-lyrics-blur'],
-  });
+  if (nankillBehindRootWatcherInstalled || !document.documentElement) return;
+  nankillBehindRootWatcherInstalled = true;
+  ensureNankillSharedDomObserver();
 }
 
 function cancelNankillSharpenTimer(line) {
@@ -3964,29 +4032,13 @@ function setupPastLineMarker() {
 
   // document.body có thể chưa tồn tại ở lần gọi ngay lập tức; các lần gọi
   // sau (DOMContentLoaded / load) sẽ dựng observer.
-  if (nankillBehindHostObserver || !document.body) {
+  if (nankillBehindHostInstalled || !document.body) {
     return;
   }
+  nankillBehindHostInstalled = true;
+  ensureNankillSharedDomObserver();
 
   console.info('[GlassyUI] Stamping .blyrics--gf-behind, .blyrics--gf-sharpen & .blyrics--gf-below-1..6...');
-
-  let queued = false;
-  nankillBehindHostObserver = new MutationObserver(() => {
-    if (queued) return;
-    queued = true;
-    queueMicrotask(() => {
-      queued = false;
-      const container = document.querySelector('.blyrics-container');
-      if (container) {
-        attachBehindObserver(container);
-      }
-    });
-  });
-
-  nankillBehindHostObserver.observe(document.body, {
-    childList: true,
-    subtree: true,
-  });
 }
 
 // Chèn ngay lập tức

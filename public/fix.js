@@ -182,21 +182,44 @@
     });
   };
 
+  const POPUP_CONTAINER_SELECTOR = 'ytmusic-popup-container';
+  const FADE_ATTRIBUTE_FILTER = ['opened', 'aria-hidden'];
   const styleObserver = new MutationObserver(handleMutations);
-  const observer = new MutationObserver(handleMutations);
+  const attributeObserver = new MutationObserver(handleMutations);
+  const observedPopupRoots = new WeakSet();
+  let popupAttachRetries = 0;
+  let popupAttachTimer = null;
 
-  document.querySelectorAll(`${MENU_SELECTOR}, ${DIALOG_SELECTOR}`).forEach((el) => {
-    if (!styleObservedElements.has(el)) {
-      styleObservedElements.add(el);
-      styleObserver.observe(el, { attributes: true, attributeFilter: ['style'] });
+  const observePopupRoot = (root) => {
+    if (!root || observedPopupRoots.has(root)) return;
+    observedPopupRoots.add(root);
+    attributeObserver.observe(root, {
+      attributes: true,
+      attributeFilter: FADE_ATTRIBUTE_FILTER,
+      subtree: true
+    });
+  };
+
+  const bindDialogFadeObservers = () => {
+    document.querySelectorAll(`${MENU_SELECTOR}, ${DIALOG_SELECTOR}`).forEach((el) => {
+      if (!styleObservedElements.has(el)) {
+        styleObservedElements.add(el);
+        styleObserver.observe(el, { attributes: true, attributeFilter: ['style'] });
+      }
+      if (!el.closest(POPUP_CONTAINER_SELECTOR)) observePopupRoot(el);
+    });
+
+    const popupContainers = document.querySelectorAll(POPUP_CONTAINER_SELECTOR);
+    popupContainers.forEach(observePopupRoot);
+    if (popupContainers.length === 0 && popupAttachRetries++ < 10) {
+      clearTimeout(popupAttachTimer);
+      popupAttachTimer = setTimeout(bindDialogFadeObservers, 500);
     }
-  });
+  };
 
-  observer.observe(document.body, {
-    attributes: true,
-    attributeFilter: ['opened', 'aria-hidden'],
-    subtree: true
-  });
+  bindDialogFadeObservers();
+  window.addEventListener('load', bindDialogFadeObservers);
+  document.addEventListener('yt-navigate-finish', bindDialogFadeObservers);
   console.info('[GlassyUI: Dialogs] Observer started. Smooth fade-outs enabled.');
 })();
 
