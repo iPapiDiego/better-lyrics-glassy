@@ -1,5 +1,7 @@
 import {
+  CACHE_INFO_SAVE_DELAY_MS,
   LYRIC_SOURCE_KEYS,
+  LYRICS_CACHE_MAX_SONGS,
   OFFSET_STORAGE_PREFIX,
   PROVIDER_CONFIGS,
   type ProviderConfig,
@@ -189,10 +191,21 @@ export async function setTransientStorage(key: string, value: any, ttl: number):
       },
     });
     logCore(STORAGE_TRANSIENT_SET_LOG, key);
-    await saveCacheInfo();
+    scheduleCacheInfoSave();
   } catch (error) {
     logError(error);
   }
+}
+
+let cacheInfoSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Groups the cache stat write so a burst of saves does not re-read all of storage each time. */
+function scheduleCacheInfoSave(): void {
+  if (cacheInfoSaveTimer !== null) return;
+  cacheInfoSaveTimer = setTimeout(() => {
+    cacheInfoSaveTimer = null;
+    void saveCacheInfo().catch(error => logError("Failed to save cache info:", error));
+  }, CACHE_INFO_SAVE_DELAY_MS);
 }
 
 /**
@@ -417,24 +430,72 @@ export async function clearSongCache(videoId: string): Promise<void> {
   }
 }
 
+/** Whether an unexpired copy of this song's lyrics is already cached. */
+export async function hasCachedLyrics(videoId: string): Promise<boolean> {
+  if (!videoId) return false;
+  try {
+    const keys = LYRIC_CACHE_SUFFIXES.map(suffix => `${LYRIC_CACHE_PREFIX}${videoId}${suffix}`);
+    const items = await chrome.storage.local.get(keys);
+    for (const [key, item] of Object.entries(items ?? {})) {
+      const parsed = parseLyricCacheKey(key);
+      if (!parsed || parsed.videoId !== videoId) continue;
+      if (isExpired((item as { expiry?: number } | null)?.expiry)) continue;
+      if (cachedProvider(parsed.source, item)) return true;
+    }
+    return false;
+  } catch (error) {
+    logError(error);
+    return false;
+  }
+}
+
 /**
  * Removes expired cache entries from local storage.
- * Scans all BetterLyrics cache keys and removes those past their expiry time.
+ * Scans all BetterLyrics cache keys and removes those past their expiry time, then caps the
+ * transient lyric cache at {@link LYRICS_CACHE_MAX_SONGS} songs, evicting the oldest expiry first.
+ * Persistent entries (expiry 0) and protected keys are never touched.
  */
 export async function purgeExpiredKeys(): Promise<void> {
   try {
     const now = Date.now();
     const result = await chrome.storage.local.get(null);
     const keysToRemove: string[] = [];
+    const protectedKeys = new Set<string>(PROTECTED_STORAGE_KEYS);
 
     Object.keys(result).forEach(key => {
+      if (protectedKeys.has(key)) return;
       if (key.startsWith("blyrics_")) {
         const item = result[key] as TransientStorageItem;
-        if (isExpired(item.expiry, now) || isRetiredLyricCacheKey(key)) {
+        if (isExpired(item?.expiry, now) || isRetiredLyricCacheKey(key)) {
           keysToRemove.push(key);
         }
       }
     });
+
+    const scheduled = new Set(keysToRemove);
+    const songs = new Map<string, { expiry: number; keys: string[] }>();
+    for (const key of Object.keys(result)) {
+      if (scheduled.has(key) || protectedKeys.has(key)) continue;
+      if (!isLyricCacheKey(key)) continue;
+      const parsed = parseLyricCacheKey(key);
+      if (!parsed) continue;
+      const item = result[key] as Partial<TransientStorageItem> | null;
+      if (!item || item.type !== "transient") continue;
+      const expiry = typeof item.expiry === "number" ? item.expiry : 0;
+      if (expiry <= 0) continue; // persistent entry, e.g. a saved lyric offset
+      const song = songs.get(parsed.videoId) ?? { expiry: 0, keys: [] };
+      song.keys.push(key);
+      if (expiry > song.expiry) song.expiry = expiry;
+      songs.set(parsed.videoId, song);
+    }
+
+    if (songs.size > LYRICS_CACHE_MAX_SONGS) {
+      const oldestFirst = [...songs.entries()].sort((a, b) => a[1].expiry - b[1].expiry || a[0].localeCompare(b[0]));
+      const excess = songs.size - LYRICS_CACHE_MAX_SONGS;
+      for (const [, song] of oldestFirst.slice(0, excess)) {
+        keysToRemove.push(...song.keys);
+      }
+    }
 
     if (keysToRemove.length) {
       await chrome.storage.local.remove(keysToRemove);

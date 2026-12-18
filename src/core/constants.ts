@@ -15,7 +15,14 @@ export {
 export const TAB_HEADER_CLASS = "tab-header style-scope ytmusic-player-page" as const;
 export const DOCK_CLASS = "blyrics-dock" as const;
 export const DOCK_DEFAULT_POSITION = "bottom-center" as const;
-export const DOCK_CONTROL_ORDER_DEFAULT = ["source", "translate", "romanize", "offset", "refresh", "pictureInPicture"] as const;
+export const DOCK_CONTROL_ORDER_DEFAULT = [
+  "source",
+  "translate",
+  "romanize",
+  "offset",
+  "refresh",
+  "pictureInPicture",
+] as const;
 export const MODAL_OVERLAY_CLASS = "blyrics-modal-overlay" as const;
 export const MODAL_CLASS = "blyrics-modal" as const;
 
@@ -222,6 +229,10 @@ export const MUSIC_NOTES = "♪𝅘𝅥𝅮𝅘𝅥𝅯𝅘𝅥𝅰𝅘𝅥𝅱𝅘𝅥𝅲" as const;
 
 export const LYRICS_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const LYRICS_NEGATIVE_CACHE_TTL_MS = 30 * 60 * 1000;
+/** Upper bound on distinct songs kept in the transient lyric cache; oldest expiry is evicted first. */
+export const LYRICS_CACHE_MAX_SONGS = 500;
+/** Trailing delay before recomputing cacheInfo after transient storage writes. */
+export const CACHE_INFO_SAVE_DELAY_MS = 5000;
 export const UNISON_NEGATIVE_CACHE_TTL_MS = 5 * 60 * 1000;
 /** A Unison copy a live lookup confirmed this recently is not looked up again. */
 export const UNISON_RECENTLY_VALIDATED_MS = 30_000;

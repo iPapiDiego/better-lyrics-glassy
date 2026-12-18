@@ -8,6 +8,7 @@ import {
   TAB_RENDERER_SELECTOR,
 } from "@constants";
 import { AppState, handleModifications, type PlayerDetails, reloadLyrics } from "@core/appState";
+import { hasCachedLyrics } from "@core/storage";
 import { syncKaraoke, tickKaraoke } from "@modules/karaoke/karaokeView";
 import { isKaraokeActive } from "@modules/karaoke/state";
 import { refitPlayerPanel } from "@modules/ui/layout/playerRefit";
@@ -66,6 +67,11 @@ let hasInitializedHomepageFullscreen = false;
 let hasInitializedAltHover = false;
 let hasInitializedLyrics = false;
 let metadataAbortController: AbortController | null = null;
+let prefetchSongVideoId: string | null = null;
+let prefetchScheduledVideoId: string | null = null;
+let prefetchIdleHandle: number | null = null;
+let prefetchAbortController: AbortController | null = null;
+const LYRICS_PREFETCH_IDLE_TIMEOUT_MS = 2000;
 const ANIMATION_ENGINE_INTERVAL_MS = 20;
 let animationFrameRequest: number | null = null;
 let lastAnimationEngineRun = -Infinity;
@@ -412,6 +418,61 @@ export function lyricReloader(): void {
   }
 }
 
+function isLyricsTabSelected(): boolean {
+  const tabSelector = document.getElementsByClassName(TAB_HEADER_CLASS)[1];
+  return tabSelector?.getAttribute("aria-selected") === "true";
+}
+
+function isVideoSurfaceDetached(): boolean {
+  return document.documentElement.hasAttribute("data-video-surface-detached");
+}
+
+function cancelCurrentSongPrefetch(): void {
+  if (prefetchIdleHandle !== null) {
+    if (typeof cancelIdleCallback === "function") cancelIdleCallback(prefetchIdleHandle);
+    else clearTimeout(prefetchIdleHandle);
+    prefetchIdleHandle = null;
+  }
+  prefetchAbortController?.abort();
+  prefetchAbortController = null;
+  prefetchScheduledVideoId = null;
+}
+
+function scheduleCurrentSongPrefetch(detail: PlayerDetails): void {
+  if (prefetchScheduledVideoId === detail.videoId) return;
+  prefetchScheduledVideoId = detail.videoId;
+
+  if (!detail.song || !detail.artist || !detail.videoId) return;
+  if (isLyricsTabSelected() || isLyricsWantedOffTab()) return;
+  if (isVideoSurfaceDetached()) return;
+  if (AppState.areLyricsLoaded && AppState.lastLoadedVideoId === detail.videoId) return;
+
+  const snapshot = {
+    song: detail.song,
+    artist: detail.artist,
+    videoId: detail.videoId,
+    duration: detail.duration,
+    audioTrackData: detail.audioTrackData,
+  };
+  const isMusicVideo = detail.contentRect.width !== 0 && detail.contentRect.height !== 0;
+  const controller = new AbortController();
+  prefetchAbortController = controller;
+  const start = () => {
+    if (controller.signal.aborted) return;
+    if (isVideoSurfaceDetached() || isLyricsTabSelected() || isLyricsWantedOffTab()) return;
+    void hasCachedLyrics(snapshot.videoId).then(cached => {
+      if (cached || controller.signal.aborted) return;
+      if (isVideoSurfaceDetached() || isLyricsTabSelected() || isLyricsWantedOffTab()) return;
+      void preFetchLyrics(snapshot, isMusicVideo, controller.signal);
+    });
+  };
+  if (typeof requestIdleCallback === "function") {
+    prefetchIdleHandle = requestIdleCallback(start, { timeout: LYRICS_PREFETCH_IDLE_TIMEOUT_MS });
+  } else {
+    prefetchIdleHandle = window.setTimeout(start, 0);
+  }
+}
+
 /**
  * Initializes the main player time event listener.
  * Handles video changes, lyric injection, and player state updates.
@@ -462,11 +523,16 @@ export function initializeLyrics(): void {
       AppState.lastVideoId = currentVideoId;
       AppState.lastVideoDetails = currentVideoDetails;
       resetThumbnailState();
+      if (detail.videoId !== prefetchSongVideoId) {
+        cancelCurrentSongPrefetch();
+        prefetchSongVideoId = detail.videoId;
+      }
       if (!detail.song || !detail.artist) {
         logCore("Lyrics switched: Still waiting for metadata ", detail.videoId);
         return;
       }
       logCore(SONG_SWITCHED_LOG, detail.videoId);
+      scheduleCurrentSongPrefetch(detail);
 
       AppState.queueLyricInjection = true;
       AppState.queueSongDetailsInjection = true;
@@ -527,7 +593,9 @@ export function initializeLyrics(): void {
           if (AppState.lastVideoId !== videoIdAtStart) return;
 
           if (!tryApplyThumbnail(delayedMetadata?.smallThumbnail || null) && !resolved) {
-            console.warn(`[Image] Failed to resolve any new thumbnail for ${detail.videoId}, falling back to showYtThumbnail`);
+            console.warn(
+              `[Image] Failed to resolve any new thumbnail for ${detail.videoId}, falling back to showYtThumbnail`
+            );
             showYtThumbnail();
           }
         });
