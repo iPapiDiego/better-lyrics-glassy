@@ -3086,18 +3086,10 @@ function measureFooterDockGeometry(tabsHost, tabs) {
 }
 
 function dockBetterLyricsFooterToTabs() {
-  // Salir sin medir si todavía no hay pie de letras.
-  if (!document.querySelector('.blyrics-footer__container')) {
-    return;
-  }
-
   const sourceContainers = getBetterLyricsSourceContainers();
-  if (!sourceContainers.length) {
-    return;
-  }
-
   const tabsHost = document.querySelector('ytmusic-page tp-yt-paper-tabs.tab-header-container, ytmusic-player-page tp-yt-paper-tabs.tab-header-container');
-  if (!tabsHost) {
+
+  if (!sourceContainers.length || !tabsHost) {
     return;
   }
 
@@ -3161,12 +3153,6 @@ function isRelevantDockMutation(record) {
   return false;
 }
 
-const NANKILL_ROOT_ATTR_FILTER = [
-  'blyrics-unblur-upcoming',
-  'blyrics-disable-lyrics-blur',
-];
-const NANKILL_FULLSCREEN_ATTR_FILTER = ['player-fullscreened'];
-const NANKILL_SEARCH_BOX_ATTR_FILTER = ['opened'];
 const NANKILL_SHARED_DOM_ATTR_FILTER = [
   'player-fullscreened',
   'opened',
@@ -3174,19 +3160,8 @@ const NANKILL_SHARED_DOM_ATTR_FILTER = [
   'blyrics-disable-lyrics-blur',
 ];
 const NANKILL_LYRICS_CONTAINER_SELECTOR = '.blyrics-container';
-const NANKILL_PLAYER_CONTAINER_SELECTOR = 'ytmusic-player-page, ytmusic-page';
-const NANKILL_LAYOUT_SELECTOR = '#layout';
-const NANKILL_SEARCH_BOX_SELECTOR = 'ytmusic-search-box';
-const NANKILL_DOM_DISCOVERY_INTERVAL_MS = 250;
-const NANKILL_DOM_DISCOVERY_MAX_ATTEMPTS = 60;
 
 let nankillSharedDomObserver = null;
-let nankillScopedChildObserver = null;
-const nankillObservedChildContainers = new Set();
-const nankillObservedAttrFilters = new Map();
-let nankillRootAttrsObserved = false;
-let nankillDomDiscoveryTimer = null;
-let nankillDomDiscoveryAttempts = 0;
 let nankillSharedDomFlushQueued = false;
 let nankillPendingDockMutation = false;
 let nankillPendingLyricsContainerMutation = false;
@@ -3209,17 +3184,6 @@ function nankillMutationTouchesSelector(record, selector) {
   return false;
 }
 
-function reconcileNankillLyricsContainer() {
-  const container = document.querySelector(NANKILL_LYRICS_CONTAINER_SELECTOR);
-  if (noSyncDomObserverInstalled && container && container !== noSyncLastContainer) {
-    noSyncLastContainer = container;
-    startNoSyncDetection(container);
-  }
-  if (nankillBehindHostInstalled && container) {
-    attachBehindObserver(container);
-  }
-}
-
 function flushNankillSharedDomMutations() {
   nankillSharedDomFlushQueued = false;
   const pending = {
@@ -3236,7 +3200,16 @@ function flushNankillSharedDomMutations() {
   nankillPendingBehindRoot = false;
 
   if (pending.dock) scheduleFooterDock();
-  if (pending.lyricsContainer) reconcileNankillLyricsContainer();
+  if (pending.lyricsContainer) {
+    const container = document.querySelector(NANKILL_LYRICS_CONTAINER_SELECTOR);
+    if (noSyncDomObserverInstalled && container && container !== noSyncLastContainer) {
+      noSyncLastContainer = container;
+      startNoSyncDetection(container);
+    }
+    if (nankillBehindHostInstalled && container) {
+      attachBehindObserver(container);
+    }
+  }
   if (pending.fullscreenCursor) {
     syncFullscreenCursorStyle();
     syncFullscreenBodyLock();
@@ -3288,110 +3261,15 @@ function handleNankillSharedDomMutations(records) {
   queueMicrotask(flushNankillSharedDomMutations);
 }
 
-function observeNankillAttrTarget(target, attrFilter) {
-  if (!target || !nankillSharedDomObserver) return false;
-  const key = attrFilter.join(',');
-  if (nankillObservedAttrFilters.get(target) === key) return false;
-  nankillSharedDomObserver.observe(target, {
-    attributes: true,
-    attributeFilter: attrFilter,
-  });
-  nankillObservedAttrFilters.set(target, key);
-  return true;
-}
-
-function observeNankillChildContainer(container) {
-  if (!container || !nankillScopedChildObserver || nankillObservedChildContainers.has(container)) {
-    return false;
-  }
-  for (const existing of nankillObservedChildContainers) {
-    if (existing.isConnected && existing.contains(container)) return false;
-  }
-  nankillScopedChildObserver.observe(container, {
+function ensureNankillSharedDomObserver() {
+  if (nankillSharedDomObserver || !document.documentElement) return;
+  nankillSharedDomObserver = new MutationObserver(handleNankillSharedDomMutations);
+  nankillSharedDomObserver.observe(document.documentElement, {
     childList: true,
     subtree: true,
+    attributes: true,
+    attributeFilter: NANKILL_SHARED_DOM_ATTR_FILTER,
   });
-  nankillObservedChildContainers.add(container);
-  return true;
-}
-
-function syncNankillScopedDomObservers() {
-  if (!document.documentElement) return false;
-
-  if (!nankillSharedDomObserver) {
-    nankillSharedDomObserver = new MutationObserver(handleNankillSharedDomMutations);
-  }
-  if (!nankillScopedChildObserver) {
-    nankillScopedChildObserver = new MutationObserver(handleNankillSharedDomMutations);
-  }
-
-  let attachedNewTarget = false;
-  if (!nankillRootAttrsObserved) {
-    nankillSharedDomObserver.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: NANKILL_ROOT_ATTR_FILTER,
-    });
-    nankillRootAttrsObserved = true;
-    attachedNewTarget = true;
-  }
-
-  for (const el of Array.from(nankillObservedChildContainers)) {
-    if (!el.isConnected) nankillObservedChildContainers.delete(el);
-  }
-  for (const el of Array.from(nankillObservedAttrFilters.keys())) {
-    if (!el.isConnected) nankillObservedAttrFilters.delete(el);
-  }
-
-  let hasLayout = false;
-  for (const layout of document.querySelectorAll(NANKILL_LAYOUT_SELECTOR)) {
-    hasLayout = true;
-    if (observeNankillAttrTarget(layout, NANKILL_FULLSCREEN_ATTR_FILTER)) attachedNewTarget = true;
-  }
-
-  // El árbol del reproductor contiene las pestañas, los paneles de letras y el pie que anclamos.
-  let hasPlayerContainer = false;
-  for (const container of document.querySelectorAll(NANKILL_PLAYER_CONTAINER_SELECTOR)) {
-    hasPlayerContainer = true;
-    if (observeNankillChildContainer(container)) attachedNewTarget = true;
-    if (observeNankillAttrTarget(container, NANKILL_FULLSCREEN_ATTR_FILTER)) attachedNewTarget = true;
-  }
-
-  let hasSearchBox = false;
-  for (const searchBox of document.querySelectorAll(NANKILL_SEARCH_BOX_SELECTOR)) {
-    hasSearchBox = true;
-    if (observeNankillAttrTarget(searchBox, NANKILL_SEARCH_BOX_ATTR_FILTER)) attachedNewTarget = true;
-  }
-
-  if (attachedNewTarget) {
-    // Si el estado ya cambió antes de que existiera el contenedor, lo sincronizamos al engancharlo.
-    syncFullscreenCursorStyle();
-    syncFullscreenBodyLock();
-    syncSearchGlassState();
-    reconcileNankillLyricsContainer();
-    scheduleFooterDock();
-  }
-
-  return hasLayout && hasPlayerContainer && hasSearchBox;
-}
-
-function scheduleNankillDomDiscovery() {
-  if (nankillDomDiscoveryTimer) return;
-  if (nankillDomDiscoveryAttempts >= NANKILL_DOM_DISCOVERY_MAX_ATTEMPTS) return;
-  nankillDomDiscoveryTimer = setTimeout(() => {
-    nankillDomDiscoveryTimer = null;
-    nankillDomDiscoveryAttempts += 1;
-    if (syncNankillScopedDomObservers()) {
-      nankillDomDiscoveryAttempts = 0;
-      return;
-    }
-    scheduleNankillDomDiscovery();
-  }, NANKILL_DOM_DISCOVERY_INTERVAL_MS);
-}
-
-function ensureNankillSharedDomObserver() {
-  nankillDomDiscoveryAttempts = 0;
-  if (syncNankillScopedDomObservers()) return;
-  scheduleNankillDomDiscovery();
 }
 
 let footerDockRafPending = false;
@@ -3444,14 +3322,10 @@ function setupFooterDockingObserver() {
 
   if (!footerDockListenersAttached) {
     footerDockListenersAttached = true;
-    const handleNavigation = () => {
-      ensureNankillSharedDomObserver();
-      scheduleFooterDock();
-    };
     window.addEventListener('resize', scheduleFooterDock);
     for (const target of [window, document]) {
-      target.addEventListener('yt-navigate-finish', handleNavigation);
-      target.addEventListener('yt-page-data-updated', handleNavigation);
+      target.addEventListener('yt-navigate-finish', scheduleFooterDock);
+      target.addEventListener('yt-page-data-updated', scheduleFooterDock);
     }
   }
 }
