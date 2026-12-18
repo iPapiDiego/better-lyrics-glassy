@@ -1753,7 +1753,7 @@ ytmusic-player-page tp-yt-paper-tabs.tab-header-container tp-yt-paper-tab.tab-he
     font-weight: 700 !important;
     text-shadow: 0 0 10px rgba(255, 255, 255, 0.4) !important;
     transform: scale(1.02) !important;
-    transition: all 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+    transition: background-color 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), color 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), font-weight 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), text-shadow 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
 }
 
 /* Style cho Tab bình thường */
@@ -1761,7 +1761,7 @@ ytmusic-player-page tp-yt-paper-tabs.tab-header-container tp-yt-paper-tab.tab-he
     color: rgba(255, 255, 255, 0.6) !important;
     font-weight: 500 !important;
     border-radius: 8px !important;
-    transition: all 0.3s ease !important;
+    transition: background-color 0.3s ease, color 0.3s ease, font-weight 0.3s ease, text-shadow 0.3s ease, transform 0.3s ease !important;
 }
 
 /* Hover cho Tab bình thường */
@@ -3054,6 +3054,37 @@ function sanitizeSourceContainers({ containers, primary, tabsHost }) {
   }
 }
 
+let footerDockMeasuredGeometry = null;
+let footerDockMeasureInvalidateRaf = 0;
+
+function invalidateFooterDockMeasureNextFrame() {
+  if (footerDockMeasureInvalidateRaf) {
+    return;
+  }
+  footerDockMeasureInvalidateRaf = requestAnimationFrame(() => {
+    footerDockMeasureInvalidateRaf = 0;
+    footerDockMeasuredGeometry = null;
+  });
+}
+
+function measureFooterDockGeometry(tabsHost, tabs) {
+  if (!footerDockMeasuredGeometry || footerDockMeasuredGeometry.host !== tabsHost) {
+    const hostWidth = tabsHost.getBoundingClientRect().width;
+    const tabsWidth = hostWidth > 0
+      ? tabs.reduce((sum, tab) => sum + tab.getBoundingClientRect().width + 8, 0)
+      : 0;
+    footerDockMeasuredGeometry = { host: tabsHost, hostWidth, tabsWidth };
+    invalidateFooterDockMeasureNextFrame();
+  }
+
+  const { hostWidth, tabsWidth } = footerDockMeasuredGeometry;
+  if (hostWidth > 0) {
+    const remainingSpace = hostWidth - tabsWidth - 24; // 24px extra margin for safety
+    const shouldCollapse = remainingSpace < 230; // Expanded width is 230px
+    tabsHost.classList.toggle('blyrics-dock-collapsed', shouldCollapse);
+  }
+}
+
 function dockBetterLyricsFooterToTabs() {
   const sourceContainers = getBetterLyricsSourceContainers();
   const tabsHost = document.querySelector('ytmusic-page tp-yt-paper-tabs.tab-header-container, ytmusic-player-page tp-yt-paper-tabs.tab-header-container');
@@ -3083,13 +3114,7 @@ function dockBetterLyricsFooterToTabs() {
   // Calculate dynamic collapse based on actual tab widths
   const tabs = Array.from(tabsHost.querySelectorAll('tp-yt-paper-tab.tab-header'));
   if (tabs.length > 0) {
-    const tabsHostWidth = tabsHost.getBoundingClientRect().width;
-    if (tabsHostWidth > 0) {
-      const tabsWidth = tabs.reduce((sum, tab) => sum + tab.getBoundingClientRect().width + 8, 0);
-      const remainingSpace = tabsHostWidth - tabsWidth - 24; // 24px extra margin for safety
-      const shouldCollapse = remainingSpace < 230; // Expanded width is 230px
-      tabsHost.classList.toggle('blyrics-dock-collapsed', shouldCollapse);
-    }
+    measureFooterDockGeometry(tabsHost, tabs);
   }
 
   observeFooterDockGeometry([tabsHost, ...tabs]);
