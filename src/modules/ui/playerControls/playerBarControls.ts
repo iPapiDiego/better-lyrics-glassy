@@ -185,7 +185,11 @@ export function getPlayerVideo<TVideo extends HTMLVideoElement = HTMLVideoElemen
   return doc.querySelector<TVideo>(PLAYER_VIDEO);
 }
 
+/** Set on <html> by the host app's "no video clip" mode: every view shows the artwork instead. */
+export const NO_VIDEO_ATTR = "data-glassy-no-video";
+
 export function isVideoModeShown(doc: Document): boolean {
+  if (doc.documentElement?.hasAttribute(NO_VIDEO_ATTR)) return false;
   return getPlayerPage(doc)?.hasAttribute(VIDEO_MODE_ATTR) ?? false;
 }
 
