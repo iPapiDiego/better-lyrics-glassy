@@ -35,6 +35,7 @@ import { getSegmentMapTimeShiftMs, retimeToSegmentMap } from "@modules/lyrics/se
 import { clearCache as clearTranslationCache } from "./translation";
 import { mainView } from "@modules/ui/mainLyricsView";
 import { registerThemeSetting, resetPlaybackClock, resumeAllAutoscroll } from "@modules/ui/lyricsRenderer";
+import { hasCachedLyrics } from "@core/storage";
 import { logCore } from "@core/logger";
 
 const hideInstrumentalOnly = registerThemeSetting("blyrics-hide-instrumental-only", true, true);
@@ -229,6 +230,8 @@ export async function createLyrics(detail: PlayerDetails, signal: AbortSignal): 
     return;
   }
 
+  const loadVideoId = detail.videoId;
+  beginLyricsLoad(loadVideoId);
   let shouldCleanupLoader = false;
   const lyricsTimer = new LyricsLoadTimer();
 
@@ -332,7 +335,27 @@ export async function createLyrics(detail: PlayerDetails, signal: AbortSignal): 
 
     logCore(FETCH_LYRICS_LOG, song, artist);
 
+    // If the background prefetch for this song is still running, let it finish and reuse its
+    // results instead of sending a second Turnstile-authenticated request.
+    await waitForActivePrefetch(detail.videoId, signal);
+    if (signal.aborted) return;
+
     let sourceMap = newSourceMap();
+    const prefetchedSourceMap = takePrefetchedLyrics(detail.videoId);
+    if (prefetchedSourceMap) {
+      for (const provider of Object.keys(sourceMap) as LyricSourceKey[]) {
+        const prefetchedSource = prefetchedSourceMap[provider];
+        if (!prefetchedSource?.filled) continue;
+        sourceMap[provider] = {
+          ...sourceMap[provider],
+          filled: true,
+          resultCached: prefetchedSource.resultCached,
+          lastLoadFromCache: true,
+          lyricSourceResult: prefetchedSource.lyricSourceResult,
+        };
+      }
+      logCore("Reusing prefetched lyrics results", detail.videoId);
+    }
 
     // We depend on the cubey lyrics to fetch certain metadata, so we always call it even if it isn't the top priority
     let providerParameters: ProviderParameters = {
@@ -605,6 +628,7 @@ export async function createLyrics(detail: PlayerDetails, signal: AbortSignal): 
     }
     void completeSourceProbe(providerParameters, signal);
   } finally {
+    endLyricsLoad(loadVideoId);
     lyricsTimer.incomplete();
     if (shouldCleanupLoader) {
       flushLoader();
@@ -612,23 +636,110 @@ export async function createLyrics(detail: PlayerDetails, signal: AbortSignal): 
   }
 }
 
+const activeLyricsLoads = new Map<string, number>();
+const activePrefetches = new Map<string, Promise<void>>();
+const recentPrefetchedLyrics = new Map<string, SourceMapType>();
+const MAX_RECENT_PREFETCHES = 3;
+
+function rememberPrefetchedLyrics(videoId: string, sourceMap: SourceMapType): void {
+  recentPrefetchedLyrics.delete(videoId);
+  recentPrefetchedLyrics.set(videoId, sourceMap);
+  while (recentPrefetchedLyrics.size > MAX_RECENT_PREFETCHES) {
+    const oldest = recentPrefetchedLyrics.keys().next().value;
+    if (oldest === undefined) break;
+    recentPrefetchedLyrics.delete(oldest);
+  }
+}
+
+function takePrefetchedLyrics(videoId: string): SourceMapType | null {
+  const sourceMap = recentPrefetchedLyrics.get(videoId) ?? null;
+  if (sourceMap) recentPrefetchedLyrics.delete(videoId);
+  return sourceMap;
+}
+
+function beginLyricsLoad(videoId: string): void {
+  activeLyricsLoads.set(videoId, (activeLyricsLoads.get(videoId) ?? 0) + 1);
+}
+
+function endLyricsLoad(videoId: string): void {
+  const remaining = (activeLyricsLoads.get(videoId) ?? 0) - 1;
+  if (remaining > 0) activeLyricsLoads.set(videoId, remaining);
+  else activeLyricsLoads.delete(videoId);
+}
+
+function waitForActivePrefetch(videoId: string, signal: AbortSignal): Promise<void> {
+  const active = activePrefetches.get(videoId);
+  if (!active || signal.aborted) return Promise.resolve();
+  logCore("Waiting for in-flight lyrics prefetch", videoId);
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    signal.addEventListener("abort", finish, { once: true });
+    void active.then(finish, finish);
+  });
+}
+
 /**
  * Warms caches so lyric fetching is faster
  *
- * @param detail - Song and player details
+ * @param detail - Song or player details
  * @param isMusicVideo
+ * @param cancelSignal - Cancels the prefetch when the song changes
  */
-export async function preFetchLyrics(
-  detail: Pick<PlayerDetails, "song" | "artist" | "videoId" | "duration">,
-  isMusicVideo: boolean
+export function preFetchLyrics(
+  detail: Pick<PlayerDetails, "song" | "artist" | "videoId" | "duration"> & {
+    audioTrackData?: PlayerDetails["audioTrackData"];
+  },
+  isMusicVideo: boolean,
+  cancelSignal?: AbortSignal
 ): Promise<void> {
-  logCore("Prefetching next song", detail, isMusicVideo);
+  const key = detail.videoId;
+  if (!key) return Promise.resolve();
+  const existing = activePrefetches.get(key);
+  if (existing) return existing;
+  if (activeLyricsLoads.has(key)) {
+    logCore("Lyrics load already in progress, skipping prefetch", key);
+    return Promise.resolve();
+  }
+
+  const task = runPrefetch(detail, isMusicVideo, cancelSignal)
+    .then(sourceMap => {
+      if (sourceMap) rememberPrefetchedLyrics(key, sourceMap);
+    })
+    .catch(error => logCore(error))
+    .finally(() => {
+      if (activePrefetches.get(key) === task) activePrefetches.delete(key);
+    });
+  activePrefetches.set(key, task);
+  return task;
+}
+
+async function runPrefetch(
+  detail: Pick<PlayerDetails, "song" | "artist" | "videoId" | "duration"> & {
+    audioTrackData?: PlayerDetails["audioTrackData"];
+  },
+  isMusicVideo: boolean,
+  cancelSignal?: AbortSignal
+): Promise<SourceMapType | null> {
+  const signal = cancelSignal ?? new AbortController().signal;
+  logCore("Prefetching lyrics", detail, isMusicVideo);
   const prefetchStart = performance.now();
   let song = detail.song;
   let artist = detail.artist;
   let videoId = detail.videoId;
   let duration = Number(detail.duration);
-  let signal = new AbortController().signal; // create a signal to pass to other funcs, not used
+
+  if (signal.aborted) return null;
+  if (await hasCachedLyrics(videoId)) {
+    logCore("Lyrics already cached, skipping prefetch", videoId);
+    return null;
+  }
+  if (signal.aborted) return null;
 
   let matchingSong = await getSongMetadata(videoId, 250, signal);
   let swappedVideoId = false;
@@ -642,10 +753,18 @@ export async function preFetchLyrics(
       videoId = matchingSong.counterpartVideoId;
     }
   }
+  if (signal.aborted) return null;
 
   song = song.trim();
   artist = normalizeArtist(artist);
+  if (videoId !== detail.videoId && (await hasCachedLyrics(videoId))) {
+    logCore("Lyrics already cached, skipping prefetch", videoId);
+    return null;
+  }
+  if (signal.aborted) return null;
+
   let album = await getSongAlbum(videoId, signal);
+  if (signal.aborted) return null;
   if (!album) {
     album = "";
   }
@@ -659,7 +778,7 @@ export async function preFetchLyrics(
     artist,
     duration,
     videoId,
-    audioTrackData: null,
+    audioTrackData: detail.audioTrackData ?? null,
     album,
     sourceMap,
     alwaysFetchMetadata: swappedVideoId,
@@ -685,22 +804,42 @@ export async function preFetchLyrics(
   } catch (err) {
     logCore(err);
   }
+  if (signal.aborted) return null;
 
-  for (let provider of providerPriority) {
-    if (signal.aborted) {
-      return;
+  let streamSettled = false;
+  void awaitUnifiedStream(videoId).then(
+    () => {
+      streamSettled = true;
+    },
+    () => {
+      streamSettled = true;
     }
-
-    try {
-      let sourceLyrics = await getLyrics(providerParameters, provider);
-
-      if (sourceLyrics && sourceLyrics.lyrics && sourceLyrics.lyrics.length > 0) {
-        break;
-      }
-    } catch (err) {
-      logCore(err);
-    }
+  );
+  await Promise.resolve();
+  const metadataState = providerParameters.sourceMap.metadata;
+  const streamFailed = streamSettled && !metadataState.filled && !metadataState.lastLoadFromCache;
+  if (streamFailed) {
+    logCore("Lyrics stream failed, skipping provider warm", videoId);
+    return null;
   }
 
+  // Warm every provider served by the lyrics stream. They share a single request, and awaiting
+  // them together writes the whole song to the cache so opening the LYRICS tab is a cache hit.
+  const streamProviders = providerPriority.filter(
+    provider => !isUnisonKey(provider) && provider !== "yt-captions" && provider !== "yt-lyrics"
+  );
+  await Promise.allSettled(
+    streamProviders.map(async provider => {
+      if (signal.aborted) return;
+      try {
+        await getLyrics(providerParameters, provider);
+      } catch (err) {
+        logCore(err);
+      }
+    })
+  );
+  if (signal.aborted) return null;
+
   logCore(`Prefetch completed in ${Math.round(performance.now() - prefetchStart)}ms`);
+  return sourceMap;
 }
