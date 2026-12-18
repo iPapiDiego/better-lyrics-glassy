@@ -770,6 +770,23 @@ async function runPrefetch(
   }
   if (signal.aborted) return;
 
+  let streamSettled = false;
+  void awaitUnifiedStream(videoId).then(
+    () => {
+      streamSettled = true;
+    },
+    () => {
+      streamSettled = true;
+    }
+  );
+  await Promise.resolve();
+  const metadataState = providerParameters.sourceMap.metadata;
+  const streamFailed = streamSettled && !metadataState.filled && !metadataState.lastLoadFromCache;
+  if (streamFailed) {
+    logCore("Lyrics stream failed, skipping provider warm", videoId);
+    return;
+  }
+
   // Warm every provider served by the lyrics stream. They share a single request, and awaiting
   // them together writes the whole song to the cache so opening the LYRICS tab is a cache hit.
   const streamProviders = providerPriority.filter(
