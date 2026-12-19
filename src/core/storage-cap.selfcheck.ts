@@ -51,18 +51,18 @@ const songId = (index: number): string => `song${String(index).padStart(7, "0")}
 
 // -- Lyric cache cap --------------------------
 {
-  assert.equal(LYRICS_CACHE_MAX_SONGS, 500);
+  assert.equal(LYRICS_CACHE_MAX_SONGS, 150);
   const now = Date.now();
   const base = now + 60_000;
   seed({});
-  for (let i = 0; i < 503; i++) {
+  for (let i = 0; i < 153; i++) {
     local[`blyrics_${songId(i)}_yt-lyrics`] = entry(base + i * 1000);
   }
   // Extra transient keys for the oldest song must be evicted with it.
   local[`blyrics_${songId(0)}_metadata`] = entry(base);
   local[`blyrics_${songId(0)}_unison`] = entry(base);
   // Newest song has two keys but counts as one song.
-  local[`blyrics_${songId(502)}_metadata`] = entry(base + 502_000);
+  local[`blyrics_${songId(152)}_metadata`] = entry(base + 152_000);
   // Persistent entry (expiry 0) on an evicted song must survive the cap.
   local[`blyrics_${songId(0)}_yt-captions`] = entry(0, "persistent");
   // Expired entry is purged but does not count toward the cap.
@@ -82,15 +82,15 @@ const songId = (index: number): string => `song${String(index).padStart(7, "0")}
       remainingSongs.add(match[1]);
     }
   }
-  assert.equal(remainingSongs.size, LYRICS_CACHE_MAX_SONGS, "caps the cache at 500 unique transient songs");
+  assert.equal(remainingSongs.size, LYRICS_CACHE_MAX_SONGS, "caps the cache at 150 unique transient songs");
   for (const evicted of [0, 1, 2]) {
     assert.equal(local[`blyrics_${songId(evicted)}_yt-lyrics`], undefined, "evicts the oldest expiry first");
   }
   assert.equal(local[`blyrics_${songId(0)}_metadata`], undefined, "evicts every transient key of an evicted song");
   assert.equal(local[`blyrics_${songId(0)}_unison`], undefined, "evicts every transient key of an evicted song");
   assert.ok(local[`blyrics_${songId(3)}_yt-lyrics`], "keeps the newer songs");
-  assert.ok(local[`blyrics_${songId(502)}_yt-lyrics`], "keeps the newest song");
-  assert.ok(local[`blyrics_${songId(502)}_metadata`], "keeps all keys of a kept song");
+  assert.ok(local[`blyrics_${songId(152)}_yt-lyrics`], "keeps the newest song");
+  assert.ok(local[`blyrics_${songId(152)}_metadata`], "keeps all keys of a kept song");
   assert.deepEqual(
     local[`blyrics_${songId(0)}_yt-captions`],
     entry(0, "persistent"),

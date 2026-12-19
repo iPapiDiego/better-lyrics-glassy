@@ -99,6 +99,7 @@ const countTransientSongs = (): number => {
     assert.ok(local.cacheInfo, "the grouped job writes cacheInfo");
     assert.equal(removeCalls.length, 1, "one purge for the whole burst");
     assert.equal(removeCalls[0].length, 10, "the purge evicts the 10 oldest songs in one removal");
+    assert.equal(fullGets, 1, "one full storage read for purge and cacheInfo in the whole burst");
   } finally {
     Object.assign(globalThis, { setTimeout: realSetTimeout, clearTimeout: realClearTimeout });
   }
