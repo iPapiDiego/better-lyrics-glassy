@@ -971,12 +971,12 @@ ytmusic-app-layout:not([player-page-open]) ytmusic-player-page[is-mweb-moderniza
   opacity: 0 !important;
 }
 
-ytmusic-app-layout:not([player-page-open]) [id*="-backdrop-"] {
+ytmusic-app-layout:not([player-page-open]) #better-lyrics-kawarp-backdrop-player {
   transform: translateY(6vh) !important;
 }
 
 /* 3. TRƯỢT CANVAS: Đây là linh hồn của hiệu ứng. Chỉ phần hình ảnh bị kéo xuống! */
-ytmusic-app-layout:not([player-page-open]) [id^="better-lyrics-kawarp-"]:not([id*="-backdrop-"]) canvas {
+ytmusic-app-layout:not([player-page-open]) #better-lyrics-kawarp-player canvas {
   transform: translateY(4vh) !important;
   transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
 }
