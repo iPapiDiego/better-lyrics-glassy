@@ -204,7 +204,9 @@ function scheduleCacheInfoSave(): void {
   if (cacheInfoSaveTimer !== null) return;
   cacheInfoSaveTimer = setTimeout(() => {
     cacheInfoSaveTimer = null;
-    void saveCacheInfo().catch(error => logError("Failed to save cache info:", error));
+    void purgeExpiredKeys()
+      .then(() => saveCacheInfo())
+      .catch(error => logError("Failed to save cache info:", error));
   }, CACHE_INFO_SAVE_DELAY_MS);
 }
 

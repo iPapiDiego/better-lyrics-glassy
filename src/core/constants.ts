@@ -229,8 +229,8 @@ export const MUSIC_NOTES = "♪𝅘𝅥𝅮𝅘𝅥𝅯𝅘𝅥𝅰𝅘𝅥𝅱𝅘𝅥𝅲" as const;
 
 export const LYRICS_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const LYRICS_NEGATIVE_CACHE_TTL_MS = 30 * 60 * 1000;
-/** Upper bound on distinct songs kept in the transient lyric cache; oldest expiry is evicted first. */
-export const LYRICS_CACHE_MAX_SONGS = 500;
+/** Upper bound on distinct songs kept in the transient lyric cache (~3 MB); oldest expiry is evicted first. */
+export const LYRICS_CACHE_MAX_SONGS = 150;
 /** Trailing delay before recomputing cacheInfo after transient storage writes. */
 export const CACHE_INFO_SAVE_DELAY_MS = 5000;
 export const UNISON_NEGATIVE_CACHE_TTL_MS = 5 * 60 * 1000;
