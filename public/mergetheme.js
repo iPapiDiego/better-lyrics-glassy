@@ -204,8 +204,8 @@ ytmusic-search-box #suggestion-list ytmusic-search-suggestions-section,
 /* 3. NỀN GIAO DIỆN & HIỆU ỨNG KÍNH (BLUR & BG)   */
 /* ============================================== */
 /* BACKGROUND ĐỘNG TRANG CHỦ & TÌM KIẾM */
-html:not([data-bls-browse-kawarp]) #browse-page::before,
-html:not([data-bls-browse-kawarp]) #search-page::before {
+html:not([data-bls-browse-kawarp~="homepage"]) #browse-page::before,
+html:not([data-bls-browse-kawarp~="search"]) #search-page::before {
   content: "";
   position: fixed;
   inset: 0;
