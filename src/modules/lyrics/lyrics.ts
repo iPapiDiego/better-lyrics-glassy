@@ -335,14 +335,12 @@ export async function createLyrics(detail: PlayerDetails, signal: AbortSignal): 
 
     logCore(FETCH_LYRICS_LOG, song, artist);
 
-    // If the background prefetch for this song is still running, let it finish and reuse its
-    // results instead of sending a second Turnstile-authenticated request.
-    await waitForActivePrefetch(detail.videoId, signal);
-    if (signal.aborted) return;
-
-    let sourceMap = newSourceMap();
+    // Join the same provider objects without waiting for every prefetched provider to finish.
+    // The effective video ID also guards against audio/video counterpart changes.
+    const sharedSourceMap = sharedPrefetchSourceMap(detail.videoId, videoId);
+    let sourceMap = sharedSourceMap ?? newSourceMap();
     const prefetchedSourceMap = takePrefetchedLyrics(detail.videoId);
-    if (prefetchedSourceMap) {
+    if (prefetchedSourceMap && !sharedSourceMap) {
       for (const provider of Object.keys(sourceMap) as LyricSourceKey[]) {
         const prefetchedSource = prefetchedSourceMap[provider];
         if (!prefetchedSource?.filled) continue;
@@ -637,7 +635,15 @@ export async function createLyrics(detail: PlayerDetails, signal: AbortSignal): 
 }
 
 const activeLyricsLoads = new Map<string, number>();
-const activePrefetches = new Map<string, Promise<void>>();
+type ActivePrefetch = { task: Promise<void>; videoId?: string; sourceMap?: SourceMapType };
+const activePrefetches = new Map<string, ActivePrefetch>();
+
+function sharedPrefetchSourceMap(key: string, videoId: string): SourceMapType | null {
+  const active = activePrefetches.get(key);
+  if (!active || (active.videoId && active.videoId !== videoId)) return null;
+  active.videoId = videoId;
+  return (active.sourceMap ??= newSourceMap());
+}
 const recentPrefetchedLyrics = new Map<string, SourceMapType>();
 const MAX_RECENT_PREFETCHES = 3;
 
@@ -667,22 +673,6 @@ function endLyricsLoad(videoId: string): void {
   else activeLyricsLoads.delete(videoId);
 }
 
-function waitForActivePrefetch(videoId: string, signal: AbortSignal): Promise<void> {
-  const active = activePrefetches.get(videoId);
-  if (!active || signal.aborted) return Promise.resolve();
-  logCore("Waiting for in-flight lyrics prefetch", videoId);
-  return new Promise(resolve => {
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener("abort", finish);
-      resolve();
-    };
-    signal.addEventListener("abort", finish, { once: true });
-    void active.then(finish, finish);
-  });
-}
 
 /**
  * Warms caches so lyric fetching is faster
@@ -701,7 +691,7 @@ export function preFetchLyrics(
   const key = detail.videoId;
   if (!key) return Promise.resolve();
   const existing = activePrefetches.get(key);
-  if (existing) return existing;
+  if (existing) return existing.task;
   if (activeLyricsLoads.has(key)) {
     logCore("Lyrics load already in progress, skipping prefetch", key);
     return Promise.resolve();
@@ -713,9 +703,9 @@ export function preFetchLyrics(
     })
     .catch(error => logCore(error))
     .finally(() => {
-      if (activePrefetches.get(key) === task) activePrefetches.delete(key);
+      if (activePrefetches.get(key)?.task === task) activePrefetches.delete(key);
     });
-  activePrefetches.set(key, task);
+  activePrefetches.set(key, { task });
   return task;
 }
 
@@ -771,7 +761,7 @@ async function runPrefetch(
 
   logCore("Prefetching for: ", song, artist);
 
-  let sourceMap = newSourceMap();
+  let sourceMap = sharedPrefetchSourceMap(detail.videoId, videoId) ?? newSourceMap();
   // We depend on the cubey lyrics to fetch certain metadata, so we always call it even if it isn't the top priority
   let providerParameters: ProviderParameters = {
     song,
