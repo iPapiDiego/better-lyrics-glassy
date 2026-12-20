@@ -972,12 +972,20 @@ ytmusic-app-layout:not([player-page-open]) ytmusic-player-page[is-mweb-moderniza
 }
 
 ytmusic-app-layout:not([player-page-open]) #better-lyrics-kawarp-backdrop-player {
-  transform: translateY(6vh) !important;
+  transform: translateY(4vh) !important;
 }
 
 /* 3. TRƯỢT CANVAS: Đây là linh hồn của hiệu ứng. Chỉ phần hình ảnh bị kéo xuống! */
 ytmusic-app-layout:not([player-page-open]) #better-lyrics-kawarp-player canvas {
   transform: translateY(4vh) !important;
+}
+
+/* Backdrop y canvas se desplazan juntos: mismo translateY final y misma transición de 0,4 s */
+#better-lyrics-kawarp-backdrop-player {
+  transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.5s ease-out !important;
+}
+
+#better-lyrics-kawarp-player canvas {
   transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
 }
 
