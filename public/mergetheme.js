@@ -204,8 +204,8 @@ ytmusic-search-box #suggestion-list ytmusic-search-suggestions-section,
 /* 3. NỀN GIAO DIỆN & HIỆU ỨNG KÍNH (BLUR & BG)   */
 /* ============================================== */
 /* BACKGROUND ĐỘNG TRANG CHỦ & TÌM KIẾM */
-html:not([data-bls-browse-kawarp~="homepage"]) #browse-page::before,
-html:not([data-bls-browse-kawarp~="search"]) #search-page::before {
+#browse-page::before,
+#search-page::before {
   content: "";
   position: fixed;
   inset: 0;
@@ -220,6 +220,19 @@ html:not([data-bls-browse-kawarp~="search"]) #search-page::before {
   filter: blur(60px) saturate(1.5) brightness(0.7);
   transition: background 0.4s ease-in-out 0.3s;
   will-change: background;
+}
+/* El fondo de respaldo debe seguir debajo durante el fundido de 0,5 s del
+   canvas (el backdrop tarda lo mismo en ser opaco); se retira al terminar. */
+html[data-bls-browse-kawarp~="homepage"] #browse-page::before,
+html[data-bls-browse-kawarp~="search"] #search-page::before {
+  opacity: 0;
+  transition: opacity 0s linear 0.5s, background 0.4s ease-in-out 0.3s;
+}
+/* El backdrop negro no debe atenuar el respaldo antes que el canvas lo cubra:
+   entra más tarde que el fundido ease-out del canvas (misma duración de 0,5 s). */
+#better-lyrics-kawarp-backdrop-homepage,
+#better-lyrics-kawarp-backdrop-search {
+  transition: opacity 0.5s ease-in !important;
 }
 ytmusic-fullbleed-thumbnail-renderer[is-background] .image {
   mask-image: linear-gradient(transparent);
