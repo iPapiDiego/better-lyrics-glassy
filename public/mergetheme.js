@@ -993,13 +993,13 @@ ytmusic-app-layout:not([player-page-open]) #better-lyrics-kawarp-player canvas {
   transform: translateY(4vh) !important;
 }
 
-/* Backdrop y canvas se desplazan juntos: mismo translateY final y misma transición de 0,4 s */
+/* Backdrop y canvas siguen la duración y curva de la página del reproductor. */
 #better-lyrics-kawarp-backdrop-player {
-  transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.5s ease-out !important;
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.5s ease-out !important;
 }
 
 #better-lyrics-kawarp-player canvas {
-  transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
 }
 
 ytmusic-player-page {
