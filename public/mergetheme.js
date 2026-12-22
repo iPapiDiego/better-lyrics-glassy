@@ -532,7 +532,8 @@ tp-yt-paper-dialog, ytmusic-settings-page {
 }
 
 /* Do not clip dismissable info-card content when its dialog has not sized yet. */
-tp-yt-paper-dialog:has(ytmusic-dismissable-dialog-renderer) {
+tp-yt-paper-dialog:has(ytmusic-dismissable-dialog-renderer),
+tp-yt-paper-dialog:has(ytmusic-mealbar-promo-renderer) {
   overflow: visible !important;
 }
 
